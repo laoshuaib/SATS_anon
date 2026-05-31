@@ -1,0 +1,7 @@
+_target_: uni2ts.model.SATS.SATSForecast
+module:
+  _target_: uni2ts.model.SATS.SATSModule.from_pretrained
+  pretrained_model_name_or_path: ./SATS  # replace this with your local SATS model path
+num_samples: 100
+patch_size: ???
+context_length: ???
