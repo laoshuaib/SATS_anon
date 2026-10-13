@@ -79,7 +79,7 @@ def generate_forecasting_dataset(
         with ZipFile(dataset.download(temp_path)) as archive:
             archive.extractall(path=temp_path)
 
-        # only one file is expected
+        # only one file is exptected
         reader = TSFReader(temp_path / archive.namelist()[0])
         meta, data = reader.read()
 
@@ -341,21 +341,9 @@ MULTI_SAMPLE_DATASETS = [
     "covid_deaths",
 ]
 
-# 有长度少于32的序列
-TOO_SHORT_GROUP = {"m1_yearly","m1_quarterly",
-                   "monash_m3_yearly","monash_m3_quarterly",
-                   "m4_yearly","m4_quarterly",
-                   "tourism_yearly","tourism_monthly",
-                   }
-
 
 class GluonTSDatasetBuilder(LOTSADatasetBuilder):
     dataset_list = PRETRAIN_GROUP + list(TRAIN_TEST_GROUP)
-    # ALL_DATASETS = PRETRAIN_GROUP + list(TRAIN_TEST_GROUP)
-    #
-    # dataset_list = [
-    #     dataset for dataset in ALL_DATASETS if dataset not in TOO_SHORT_GROUP
-    # ]
     dataset_type_map = defaultdict(lambda: TimeSeriesDataset) | {
         dataset: MultiSampleTimeSeriesDataset for dataset in MULTI_SAMPLE_DATASETS
     }

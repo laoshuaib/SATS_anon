@@ -68,17 +68,10 @@ class HuggingFaceCheckpoint(ModelCheckpoint):
         if not trainer.is_global_zero:
             return
 
-        # Extract the model from the Lightning module
-        pl_module = trainer.model
-        pretrain_module = pl_module.module
-
-        try:
-            moirai_module = pretrain_module.module
-        except AttributeError:
-            moirai_module = pretrain_module
-            warnings.warn(
-                "Warning: no module attribute found in the model. Saving the model directly."
-            )
+        # Lightning exposes the unwrapped module here, including under DDP.
+        model = trainer.lightning_module.module
+        if hasattr(model, "_orig_mod"):
+            model = model._orig_mod
 
         # filepath in pytorch lightning usually ends with .ckpt
         # To get the directory to save the model, remove the .ckpt
@@ -87,10 +80,7 @@ class HuggingFaceCheckpoint(ModelCheckpoint):
         else:
             save_dir = filepath
 
-        try:
-            moirai_module.save_pretrained(save_dir)
-        except Exception as e:
-            warnings.warn(f"An error occurred during model saving: {e}")
+        model.save_pretrained(save_dir)
 
         self._last_global_step_saved = trainer.global_step
         self._last_checkpoint_saved = save_dir
@@ -99,6 +89,13 @@ class HuggingFaceCheckpoint(ModelCheckpoint):
         if trainer.is_global_zero:
             for logger in trainer.loggers:
                 logger.after_save_checkpoint(proxy(self))
+
+    def on_train_end(self, trainer: "pl.Trainer", pl_module: "pl.LightningModule") -> None:
+        """Export final weights even when training ends between periodic saves."""
+        if trainer.is_global_zero:
+            self._save_checkpoint(
+                trainer, str(Path(self.dirpath) / (self.filename or "last"))
+            )
 
     def _remove_checkpoint(self, trainer: "pl.Trainer", filepath: str) -> None:
         # Only remove the checkpoint if it is in the main process

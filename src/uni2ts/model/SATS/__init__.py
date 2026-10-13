@@ -15,8 +15,10 @@
 
 from .module import SATSModule
 from .forecast import SATSForecast
+from .pretrain import SATSPretrain
 
 __all__ = [
     "SATSModule",
     "SATSForecast",
+    "SATSPretrain",
 ]

@@ -66,7 +66,11 @@ class LOTSADatasetBuilder(DatasetBuilder, abc.ABC):
         self.datasets = datasets
         self.weights = [weight_map.get(dataset, 1.0) for dataset in datasets]
         self.sample_time_series = sample_time_series
-        self.storage_path = storage_path
+        if storage_path is None:
+            raise ValueError(
+                "Set LOTSA_V1_PATH to the directory containing the downloaded LOTSA datasets."
+            )
+        self.storage_path = Path(storage_path)
 
     def load_dataset(
         self, transform_map: dict[str | type, Callable[..., Transformation]]
@@ -96,7 +100,7 @@ class LOTSADatasetBuilder(DatasetBuilder, abc.ABC):
         Retrieves the Transformation for a given dataset from the transform_map, with the following priority:
         1. dataset name
         2. dataset type
-        3. falls back to the default transform if a defaultDict is provided
+        3. falls back to the default transform if a defaultdict is provided
         4. falls back to a transform named `default` in the map
         5. falls back to identity transform
         """
@@ -105,8 +109,8 @@ class LOTSADatasetBuilder(DatasetBuilder, abc.ABC):
         elif (dataset_type := self.dataset_type_map[dataset]) in transform_map:
             transform = transform_map[dataset_type]
         else:
-            try:  # defaultDict
+            try:  # defaultdict
                 transform = transform_map[dataset]
             except KeyError:
                 transform = transform_map.get("default", Identity)
-        return transform(dataset=dataset)
+        return transform()

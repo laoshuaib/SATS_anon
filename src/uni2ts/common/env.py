@@ -34,7 +34,8 @@ class Env:
         "LSF_PATH",
         "CUSTOM_DATA_PATH",
         "HF_CACHE_PATH",
-        "TEMP_PATH"
+        "TEMP_PATH",
+        "PROENFO_PATH"
     ]
 
     def __new__(cls):

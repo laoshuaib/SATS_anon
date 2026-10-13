@@ -1,0 +1,22 @@
+.env
+.venv/
+venv/
+
+.vscode/
+.agents/
+.codex/
+
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+outputs/
+pdf/
+
+SATS/model.safetensors
+
+# Local datasets, training logs, and checkpoints
+data/
+wandb/
+swanlog/
+*.ckpt

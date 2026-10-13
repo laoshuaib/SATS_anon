@@ -140,7 +140,7 @@ class SATSModule(
         variate_id: Int[torch.Tensor, "*batch seq_len"],
         prediction_mask: Bool[torch.Tensor, "*batch seq_len"],
         patch_size: Int[torch.Tensor, "*batch seq_len"],
-    ) -> tuple[Distribution, Tensor | None, Tensor | None] | Distribution:
+    ) -> tuple[Distribution, Tensor, Tensor, Tensor] | Distribution:
         """
         Defines the forward pass of SATSModule.
         This method expects processed inputs.
@@ -172,9 +172,12 @@ class SATSModule(
         # muti-patch映射
         reprs = self.in_proj(scaled_target, patch_size)
         if self.training:
-            agg_reprs = self.aggregate_patch_embeddings(reprs=reprs,patch_size=patch_size,patch_sizes=self.patch_sizes,mode="mean")
-            agg_reprs_2 = self.aggregate_patch_embeddings(reprs=reprs, patch_size=patch_size,
-                                                        patch_sizes=self.patch_sizes, mode="max")
+            agg_reprs, validity_mask = self.aggregate_patch_embeddings(
+                reprs=reprs, patch_size=patch_size, patch_sizes=self.patch_sizes, mode="mean"
+            )
+            agg_reprs_2, _ = self.aggregate_patch_embeddings(
+                reprs=reprs, patch_size=patch_size, patch_sizes=self.patch_sizes, mode="max"
+            )
         else:
             agg_reprs = None
             agg_reprs_2 = None
@@ -200,7 +203,7 @@ class SATSModule(
         distr_param = self.param_proj(reprs, patch_size)
         distr = self.distr_output.distribution(distr_param, loc=loc, scale=scale)
         if self.training:
-            return distr,agg_reprs,agg_reprs_2
+            return distr, agg_reprs, agg_reprs_2, validity_mask
         else:
             return distr
 
@@ -210,7 +213,10 @@ class SATSModule(
             patch_size: Int[torch.Tensor, "*batch seq_len"],
             patch_sizes: Tuple[int, ...] | List[int],
             mode: Literal["mean", "max", "min", "random"] = "mean",
-    ) -> Float[torch.Tensor, "*batch num_patch_size dim"]:
+    ) -> tuple[
+        Float[torch.Tensor, "*batch num_patch_size dim"],
+        Bool[torch.Tensor, "*batch num_patch_size"],
+    ]:
         """
         按 patch_sizes 聚合嵌入特征，返回每个 patch size 的平均嵌入。
 
@@ -221,29 +227,26 @@ class SATSModule(
             mode: 聚合方式, "mean" 或 "max"
 
         Returns:
-            聚合后嵌入, [B, len(patch_sizes), D]
+            聚合后嵌入 [B, len(patch_sizes), D] 和有效尺度 mask [B, len(patch_sizes)]
         """
         B, L, D = reprs.shape
         patch_sizes_tensor = torch.tensor(patch_sizes, device=reprs.device)
 
         num_patches = len(patch_sizes)
+        count = (patch_size.unsqueeze(-1) == patch_sizes_tensor).sum(dim=1)
+        validity_mask = count > 0
         agg = torch.zeros(B, num_patches, D, device=reprs.device)
 
         if mode == "mean":
-            count = torch.zeros(B, num_patches, 1, device=reprs.device)
-
             for i, ps in enumerate(patch_sizes_tensor):
                 mask = (patch_size == ps).unsqueeze(-1)  # [B, L, 1]
                 masked_reprs = reprs * mask
                 sum_reprs = masked_reprs.sum(dim=1)  # [B, D]
-                num = mask.sum(dim=1)  # [B, 1]
 
                 agg[:, i, :] = sum_reprs
-                count[:, i, :] = num
 
             # 防止除以0
-            count = count.clamp(min=1)
-            agg = agg / count
+            agg = agg / count.clamp(min=1).unsqueeze(-1)
 
         elif mode == "max":
             # 用很小的值初始化，保证取最大值时不受影响
@@ -285,4 +288,5 @@ class SATSModule(
         else:
             raise ValueError(f"Unsupported aggregation mode: {mode}")
 
-        return agg
+        agg = agg.masked_fill(~validity_mask.unsqueeze(-1), 0.0)
+        return agg, validity_mask

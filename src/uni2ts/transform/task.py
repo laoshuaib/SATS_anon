@@ -84,80 +84,46 @@ class MaskedPrediction(MapFuncMixin, CheckArrNDimMixin, Transformation):
 
 @dataclass
 class MaskedReconstruction(MapFuncMixin, CheckArrNDimMixin, Transformation):
+    """Mask continuous or random patches without truncating reconstruction inputs."""
+
     min_mask_ratio: float
     max_mask_ratio: float
     target_field: str = "target"
     truncate_fields: tuple[str, ...] = tuple()
     optional_truncate_fields: tuple[str, ...] = tuple()
     prediction_mask_field: str = "prediction_mask"
-    expected_ndim: int = 2
+    expected_ndim: int = 3
     mode: str = "continuous"
 
     def __post_init__(self):
-        assert self.min_mask_ratio <= self.max_mask_ratio, "min_mask_ratio must be <= max_mask_ratio"
-        assert self.mode in {"continuous", "random", "mixed"}, "mode must be 'continuous', 'random', or 'mixed'"
+        if not 0 <= self.min_mask_ratio <= self.max_mask_ratio <= 1:
+            raise ValueError("mask ratios must satisfy 0 <= min <= max <= 1")
+        if self.mode not in {"continuous", "random", "mix", "mixed"}:
+            raise ValueError("mode must be continuous, random, mix, or mixed")
 
     def __call__(self, data_entry: dict[str, Any]) -> dict[str, Any]:
-        target = data_entry[self.target_field]
-        prediction_mask = self._generate_prediction_mask(target)
-        self.map_func(
-            partial(self._truncate, mask=prediction_mask),  # noqa
-            data_entry,
-            self.truncate_fields,
-            optional_fields=self.optional_truncate_fields,
+        data_entry[self.prediction_mask_field] = self._generate_prediction_mask(
+            data_entry[self.target_field]
         )
-        data_entry[self.prediction_mask_field] = prediction_mask
         return data_entry
 
-    def _generate_prediction_mask(
-        self, target: Float[np.ndarray, "var time *feat"]
-    ) -> Bool[np.ndarray, "var time"]:
+    def _generate_prediction_mask(self, target):
         self.check_ndim("target", target, self.expected_ndim)
         var, time = target.shape[:2]
-        prediction_mask = np.zeros((var, time), dtype=bool)
-        mask_ratio = np.random.uniform(self.min_mask_ratio, self.max_mask_ratio)
-        mask_length = max(1, round(time * mask_ratio))
-
-        mode_to_use = self.mode
-        if self.mode == "mixed":
-            mode_to_use = np.random.choice(["continuous", "random"])
-
-        if mode_to_use == "continuous":
-            # start = np.random.randint(0, time - mask_length + 1)
-            if np.random.rand() < 0.8:
-                # 80% 概率随机起始位置
-                start = np.random.randint(0, time - mask_length + 1)
-            else:
-                # 20% 概率固定在最后
-                start = time - mask_length
-            prediction_mask[:, start:start + mask_length] = True
-        elif mode_to_use == "random":
-            mask_indices = np.random.choice(time, mask_length, replace=False)
-            prediction_mask[:, mask_indices] = True
-
-        return prediction_mask
-
-    def _truncate(
-        self,
-        data_entry: dict[str, Any],
-        field: str,
-        mask: np.ndarray,
-    ) -> np.ndarray | list[np.ndarray] | dict[str, np.ndarray]:
-        arr: np.ndarray | list[np.ndarray] | dict[str, np.ndarray] = data_entry[field]
-        if isinstance(arr, list):
-            return [self._truncate_arr(a, mask) for a in arr]
-        if isinstance(arr, dict):
-            for k, v in arr.items():
-                if k in self.truncate_fields or k in self.optional_truncate_fields:
-                    arr[k] = self._truncate_arr(v, mask)
-            return arr
-        return self._truncate_arr(arr, mask)
-
-    @staticmethod
-    def _truncate_arr(
-        arr: Float[np.ndarray, "var time *feat"], mask: Bool[np.ndarray, "var time"]
-    ) -> Float[np.ndarray, "var time-mask_len *feat"]:
-        return arr[:, ~mask[0]]
+        if time == 0:
+            raise ValueError("cannot mask an empty sequence")
+        mask = np.zeros((var, time), dtype=bool)
+        ratio = np.random.uniform(self.min_mask_ratio, self.max_mask_ratio)
+        length = min(time, max(1, round(time * ratio)))
+        mode = self.mode
+        if mode in {"mix", "mixed"}:
+            mode = np.random.choice(["continuous", "random"])
+        if mode == "continuous":
+            start = np.random.randint(0, time - length + 1)
+            mask[:, start : start + length] = True
+        else:
+            mask[:, np.random.choice(time, length, replace=False)] = True
+        return mask
 
 
 @dataclass
